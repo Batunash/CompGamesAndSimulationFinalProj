@@ -47,12 +47,67 @@
         <p>Final Score: <span id="final-score">0</span></p>
         <button id="restart-button">Play Again</button>
     </div>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
-    <script src="inputSystem.js"></script>
-    <script src="player.js"></script>
-    <script src="platform.js"></script>
-    <script src="collectible.js"></script>
-    <script src="obstacle.js"></script>
-    <script src="main.js"></script>
+
+    <!-- Import map to resolve 'three' bare specifier -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://esm.sh/three@0.152.2",
+            "three/examples/": "https://esm.sh/three@0.152.2/examples/jsm/"
+        }
+    }
+    </script>
+    <script type="module">
+        import * as THREE_NS from 'three';
+        import { GLTFLoader } from 'three/examples/loaders/GLTFLoader.js';
+
+        // Create window.THREE as a plain object and copy all properties
+        window.THREE = {};
+        for (const key in THREE_NS) {
+            window.THREE[key] = THREE_NS[key];
+        }
+
+        // Attach GLTFLoader to window.THREE
+        window.THREE.GLTFLoader = GLTFLoader;
+        window.GLTFLoaderReady = true;
+
+        console.log('THREE r' + window.THREE.REVISION + ' loaded');
+        console.log('GLTFLoader:', typeof window.THREE.GLTFLoader);
+    </script>
+
+    <!-- Load game scripts after GLTFLoader is ready -->
+    <script>
+        // Wait for GLTFLoader to be ready, then load game scripts
+        function loadScripts() {
+            const scripts = ['inputSystem.js', 'player.js', 'platform.js', 'collectible.js', 'obstacle.js'];
+            let loadedCount = 0;
+
+            function loadNextScript() {
+                if (loadedCount >= scripts.length) {
+                    const mainScript = document.createElement('script');
+                    mainScript.src = 'main.js';
+                    mainScript.onload = () => console.log('Game initialization started');
+                    document.body.appendChild(mainScript);
+                    return;
+                }
+                const script = document.createElement('script');
+                script.src = scripts[loadedCount];
+                script.onload = () => {
+                    loadedCount++;
+                    loadNextScript();
+                };
+                document.body.appendChild(script);
+            }
+            loadNextScript();
+        }
+
+        // Poll for GLTFLoader readiness
+        const checkInterval = setInterval(() => {
+            if (window.GLTFLoaderReady) {
+                clearInterval(checkInterval);
+                loadScripts();
+            }
+        }, 100);
+    </script>
 </body>
 </html>

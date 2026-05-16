@@ -12,7 +12,7 @@ const Player = function() {
     const selectedAnimal = animals[Math.floor(Math.random() * animals.length)];
     console.log('Player animal:', selectedAnimal);
 
-    // Animal color themes (body, head)
+    // Animal color themes (body, head) - kept for potential future use or compatibility
     const colorThemes = {
         'beaver': [0x8d6e63, 0x8d6e63],
         'bee': [0xffeb3b, 0x212121],
@@ -43,47 +43,77 @@ const Player = function() {
     const bodyColor = theme[0];
     const headColor = theme[1];
 
-    // Create player with a 3D character shape - group of boxes
+    // Create player group
     const group = new THREE.Group();
 
-    // Main body
-    const bodyGeometry = new THREE.BoxGeometry(0.6, 0.7, 0.5);
-    const bodyMaterial = new THREE.MeshStandardMaterial({
-        color: bodyColor,
-        emissive: bodyColor,
-        emissiveIntensity: 0.2
-    });
-    const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-    body.position.y = 0;
-    body.castShadow = true;
-    group.add(body);
+    // Load and add the 3D animal model from cache
+    const animalModelKey = `animal-${selectedAnimal}`;
+    if (window.modelsCache && window.modelsCache[animalModelKey]) {
+        // Clone the cached model to avoid modifying the original
+        const animalModel = window.modelsCache[animalModelKey].clone();
 
-    // Head
-    const headGeometry = new THREE.BoxGeometry(0.4, 0.4, 0.4);
-    const headMaterial = new THREE.MeshStandardMaterial({
-        color: headColor,
-        emissive: 0x333333,
-        emissiveIntensity: 0.1
-    });
-    const head = new THREE.Mesh(headGeometry, headMaterial);
-    head.position.y = 0.6;
-    head.castShadow = true;
-    group.add(head);
+        // Scale the model to fit the game (adjust as needed)
+        // Original player size was roughly 0.6x0.7x0.5 (width/height/depth)
+        animalModel.scale.set(0.5, 0.5, 0.5);
 
-    // Eyes
-    const eyeGeometry = new THREE.BoxGeometry(0.08, 0.08, 0.05);
-    const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0x000000 });
+        // Position the model appropriately (adjust based on model's origin)
+        animalModel.position.y = 0; // Adjust if needed based on model
 
-    const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
-    leftEye.position.set(-0.1, 0.65, 0.18);
-    group.add(leftEye);
+        // Enable shadows
+        animalModel.traverse((child) => {
+            if (child.isMesh) {
+                child.castShadow = true;
+                child.receiveShadow = true;
+            }
+        });
 
-    const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
-    rightEye.position.set(0.1, 0.65, 0.18);
-    group.add(rightEye);
+        group.add(animalModel);
+    } else {
+        // Fallback to original primitive geometry if model not found
+        console.warn(`Animal model not found for ${selectedAnimal}, using fallback geometry`);
+
+        // Main body (fallback)
+        const bodyGeometry = new THREE.BoxGeometry(0.6, 0.7, 0.5);
+        const bodyMaterial = new THREE.MeshStandardMaterial({
+            color: bodyColor,
+            emissive: bodyColor,
+            emissiveIntensity: 0.2
+        });
+        const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+        body.position.y = 0;
+        body.castShadow = true;
+        group.add(body);
+
+        // Head (fallback)
+        const headGeometry = new THREE.BoxGeometry(0.4, 0.4, 0.4);
+        const headMaterial = new THREE.MeshStandardMaterial({
+            color: headColor,
+            emissive: 0x333333,
+            emissiveIntensity: 0.1
+        });
+        const head = new THREE.Mesh(headGeometry, headMaterial);
+        head.position.y = 0.6;
+        head.castShadow = true;
+        group.add(head);
+
+        // Eyes (fallback)
+        const eyeGeometry = new THREE.BoxGeometry(0.08, 0.08, 0.05);
+        const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0x000000 });
+
+        const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+        leftEye.position.set(-0.1, 0.65, 0.18);
+        group.add(leftEye);
+
+        const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+        rightEye.position.set(0.1, 0.65, 0.18);
+        group.add(rightEye);
+    }
 
     const mesh = group;
     mesh.position.set(0, 2, 0);
+
+    // Animation state
+    let walkTime = 0;
 
     // Physics properties
     const position = new THREE.Vector3(0, 2, 0);
@@ -95,6 +125,20 @@ const Player = function() {
         // Apply horizontal movement
         velocity.x = inputMovement.x;
         velocity.z = inputMovement.z;
+
+        // Rotate player to face the direction of movement
+        if (inputMovement.x !== 0 || inputMovement.z !== 0) {
+            // Calculate angle based on movement direction
+            const angle = Math.atan2(inputMovement.x, inputMovement.z);
+            mesh.rotation.y = angle;
+
+            // Walking animation - bob up and down
+            walkTime += deltaTime * 8;
+            const bobAmount = Math.sin(walkTime) * 0.12;
+        } else {
+            // Return to idle position
+            walkTime = 0;
+        }
 
         // Apply jump if on ground and jump pressed
         if (isOnGround && InputSystem.getJump()) {
@@ -108,9 +152,14 @@ const Player = function() {
         // Update position
         position.addScaledVector(velocity, deltaTime);
 
-        // Update mesh position
+        // Update mesh position with optional bobbing
         if (mesh) {
-            mesh.position.copy(position);
+            let finalY = position.y;
+            if ((inputMovement.x !== 0 || inputMovement.z !== 0) && isOnGround) {
+                // Apply walking bob only when on ground
+                finalY += Math.sin(walkTime) * 0.12;
+            }
+            mesh.position.set(position.x, finalY, position.z);
         }
     }
 

@@ -1,101 +1,119 @@
 // obstacle.js
 const ObstacleSystem = function() {
     const obstacles = [];
-    const obstacleWidth = 0.5;
-    const obstacleHeight = 1;
-    const obstacleDepth = 0.5;
-    const spawnInterval = 4; // seconds
-    let timeSinceLastSpawn = 0;
-    const obstacleSpeed = 2; // units per second, moving along x-axis
+    const obstacleSpawnChance = 0.5; // 50% chance to spawn obstacle on new platform
+
+    // Obstacle types available
+    const obstacleTypes = ['obstacle', 'obstacle-large', 'obstacle-saw', 'obstacle-bomb', 'obstacle-needle', 'plant-spike'];
 
     function getPlatformSystem() {
         return window.platformSystem;
     }
 
-    function spawnObstacle() {
-        const platformSystem = getPlatformSystem();
-        if (!platformSystem) return;
-        const platforms = platformSystem.getPlatforms();
-        if (!platforms || platforms.length === 0) return;
-
-        // Select a random platform
-        const platformIndex = Math.floor(Math.random() * platforms.length);
-        const platform = platforms[platformIndex];
+    function spawnObstacleOnPlatform(platform) {
         const bounds = platform.bounds;
 
-        // Add variation to spawn X position - can start from left or right side
-        const spawnFromLeft = Math.random() > 0.5;
-        const x = spawnFromLeft
-            ? bounds.min.x - obstacleWidth
-            : bounds.max.x + obstacleWidth;
-        const z = THREE.MathUtils.randFloat(bounds.min.z, bounds.max.z - obstacleDepth);
-        const y = bounds.max.y + obstacleHeight / 2; // On top of platform
+        // Spawn directly on the platform (static position)
+        const padding = 0.8;
+        const x = THREE.MathUtils.randFloat(bounds.min.x + padding, bounds.max.x - padding);
+        const z = THREE.MathUtils.randFloat(bounds.min.z + padding, bounds.max.z - padding);
+        // Position obstacle ON TOP of platform surface
+        const y = bounds.max.y;
 
-        // Distinct obstacle types with bright, visible colors
-        const obstacleTypes = [
-            { color: 0xc62828 },  // Red - spike/danger
-            { color: 0x212121 },  // Black - bomb
-            { color: 0x5d4037 }   // Brown - barrel
-        ];
-        const selectedObstacle = obstacleTypes[Math.floor(Math.random() * obstacleTypes.length)];
+        // Select a random obstacle type
+        const obstacleType = obstacleTypes[Math.floor(Math.random() * obstacleTypes.length)];
 
-        const geometry = new THREE.BoxGeometry(obstacleWidth, obstacleHeight, obstacleDepth);
+        // Create obstacle group to hold the 3D model
+        const obstacleGroup = new THREE.Group();
 
-        // Material with distinct color
-        const material = new THREE.MeshStandardMaterial({
-            color: selectedObstacle.color,
-            emissive: selectedObstacle.color,
-            emissiveIntensity: 0.4  // Higher glow for visibility
-        });
+        // Load and add the 3D obstacle model from cache
+        if (window.modelsCache && window.modelsCache[obstacleType]) {
+            // Clone the cached model to avoid modifying the original
+            const obstacleModel = window.modelsCache[obstacleType].clone();
 
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.position.set(x, y, z);
-        mesh.castShadow = true;
-        window.scene.add(mesh);
+            // Scale the model
+            obstacleModel.scale.set(1.0, 1.0, 1.0);
 
-        // Move obstacles toward the center
-        const velocityX = spawnFromLeft ? obstacleSpeed : -obstacleSpeed;
+            // Enable shadows
+            obstacleModel.traverse((child) => {
+                if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+                }
+            });
+
+            obstacleGroup.add(obstacleModel);
+        } else {
+            // Fallback to original primitive geometry if model not found
+            console.warn(`Obstacle model '${obstacleType}' not found, using fallback geometry`);
+
+            // Different colors for different obstacle types
+            let color = 0xc62828; // Default red
+            if (obstacleType.includes('saw')) color = 0x757575; // Gray for saw
+            if (obstacleType.includes('bomb')) color = 0x212121; // Black for bomb
+            if (obstacleType.includes('needle')) color = 0xb71c1c; // Dark red for spike
+            if (obstacleType.includes('plant')) color = 0x1b5e20; // Dark green for plant
+
+            const geometry = new THREE.BoxGeometry(0.8, 1, 0.8);
+
+            const material = new THREE.MeshStandardMaterial({
+                color: color,
+                emissive: color,
+                emissiveIntensity: 0.4
+            });
+
+            const mesh = new THREE.Mesh(geometry, material);
+            obstacleGroup.add(mesh);
+        }
+
+        // Position the obstacle
+        obstacleGroup.position.set(x, y, z);
+        window.scene.add(obstacleGroup);
+
+        // Static obstacle (no velocity)
         obstacles.push({
-            mesh,
+            mesh: obstacleGroup,
             position: new THREE.Vector3(x, y, z),
-            width: obstacleWidth,
-            height: obstacleHeight,
-            depth: obstacleDepth,
-            velocity: new THREE.Vector3(velocityX, 0, 0)
+            width: 0.8,
+            height: 1,
+            depth: 0.8,
+            platformX: bounds.max.x
         });
     }
 
-    function update(deltaTime) {
-        timeSinceLastSpawn += deltaTime;
-        if (timeSinceLastSpawn >= spawnInterval) {
-            spawnObstacle();
-            timeSinceLastSpawn = 0;
+    // Public method to call when a new platform is generated
+    function onPlatformGenerated(platform) {
+        // Don't spawn obstacles on the first platform (player spawn area at x=0)
+        // Allow on platforms after x > 6
+        if (platform.bounds.max.x <= 6) {
+            return;
         }
 
-        // Move obstacles
-        for (const obs of obstacles) {
-            obs.position.addScaledVector(obs.velocity, deltaTime);
-            obs.mesh.position.copy(obs.position);
+        // Random chance to spawn an obstacle on this platform
+        if (Math.random() < obstacleSpawnChance) {
+            spawnObstacleOnPlatform(platform);
+        }
+    }
 
-            // Remove if off screen (past edges of any platform)
-            const platformSystem = getPlatformSystem();
-            if (platformSystem) {
-                const platforms = platformSystem.getPlatforms();
-                if (platforms.length > 0) {
-                    // Find the overall bounds of all platforms
-                    let minX = platforms[0].bounds.min.x - obstacleWidth;
-                    let maxX = platforms[0].bounds.max.x + obstacleWidth;
+    function update(deltaTime) {
+        // Static obstacles - no movement needed
+        // Only check for removal if platforms are removed (orphaned obstacles)
+        const platformSystem = getPlatformSystem();
+        if (platformSystem) {
+            const platforms = platformSystem.getPlatforms();
+            const platformPositions = platforms.map(p => p.bounds.max.x);
 
-                    for (let i = 1; i < platforms.length; i++) {
-                        minX = Math.min(minX, platforms[i].bounds.min.x - obstacleWidth);
-                        maxX = Math.max(maxX, platforms[i].bounds.max.x + obstacleWidth);
-                    }
+            // Remove obstacles on removed platforms
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                // Check if this obstacle's platform still exists
+                const isVisible = platformPositions.some(px =>
+                    Math.abs(obs.position.x - px) < 20 // Within 20 units of any platform
+                );
 
-                    if (obs.position.x < minX || obs.position.x > maxX) {
-                        window.scene.remove(obs.mesh);
-                        const index = obstacles.indexOf(obs);
-                        if (index > -1) obstacles.splice(index, 1);
-                    }
+                if (!isVisible && platformPositions.length > 0) {
+                    window.scene.remove(obs.mesh);
+                    obstacles.splice(i, 1);
                 }
             }
         }
@@ -118,5 +136,5 @@ const ObstacleSystem = function() {
         return false;
     }
 
-    return { update, checkCollision };
+    return { update, checkCollision, onPlatformGenerated };
 };

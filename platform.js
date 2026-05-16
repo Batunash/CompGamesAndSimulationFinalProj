@@ -4,10 +4,22 @@ const PlatformSystem = function(sceneRef) {
     // Platform property ranges (min, max)
     const platformWidthRange = { min: 2, max: 4 };
     const platformDepthRange = { min: 2, max: 4 };
-    const platformHeightRange = { min: 0.1, max: 0.3 };
+    const platformHeightRange = { min: 0.5, max: 1.0 };
     const gapSizeRange = { min: 2, max: 5 }; // Gap between platforms
     const generationDistanceAhead = 20; // Generate platforms when player is this close
     const removalDistanceBehind = -10;  // Remove platforms when player is this far behind
+
+    // Platform types available (must match loaded assets in main.js)
+    const platformTypes = ['platform', 'platform-snow', 'platform-wood', 'platform-fortified'];
+
+    // References to obstacle and collectible systems
+    let obstacleSystem = null;
+    let collectibleSystem = null;
+
+    function setSystems(obsSystem, collectSystem) {
+        obstacleSystem = obsSystem;
+        collectibleSystem = collectSystem;
+    }
 
     function generatePlatform(x, z) {
         // Randomize platform properties within ranges
@@ -24,39 +36,74 @@ const PlatformSystem = function(sceneRef) {
             platformHeightRange.max
         );
 
-        const geometry = new THREE.BoxGeometry(width, height, depth);
+        // Select a random platform type
+        const platformType = platformTypes[Math.floor(Math.random() * platformTypes.length)];
 
-        // Random grass color variation for visual interest
-        const grassColors = [0x7cb342, 0x689f38, 0x558b2f, 0x4caf50, 0x8bc34a];
-        const grassColor = grassColors[Math.floor(Math.random() * grassColors.length)];
+        // Create platform group to hold the 3D model
+        const platformGroup = new THREE.Group();
 
-        const material = new THREE.MeshStandardMaterial({
-            color: grassColor,
-            emissive: grassColor,
-            emissiveIntensity: 0.15
-        });
+        // Load and add the 3D platform model from cache
+        if (window.modelsCache && window.modelsCache[platformType]) {
+            // Clone the cached model to avoid modifying the original
+            const platformModel = window.modelsCache[platformType].clone();
 
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.position.set(x, height / 2, z);
-        mesh.receiveShadow = true;
-        mesh.castShadow = true;
-        sceneRef.add(mesh);
+            // Scale the model according to the platform dimensions
+            platformModel.scale.set(width, height, depth);
 
-        return {
-            mesh,
+            // Enable shadows
+            platformModel.traverse((child) => {
+                if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+                }
+            });
+
+            platformGroup.add(platformModel);
+        } else {
+            // Fallback to original primitive geometry if model not found
+            console.warn(`Platform model '${platformType}' not found, using fallback geometry`);
+
+            const geometry = new THREE.BoxGeometry(width, height, depth);
+
+            // Random color variation for visual interest
+            const platformColors = [0x9ccc65, 0x81c784, 0xa5d6a7, 0xffcc80, 0xffab91];
+            const platformColor = platformColors[Math.floor(Math.random() * platformColors.length)];
+
+            const material = new THREE.MeshStandardMaterial({
+                color: platformColor,
+                roughness: 0.8,
+                metalness: 0.1
+            });
+
+            const mesh = new THREE.Mesh(geometry, material);
+            platformGroup.add(mesh);
+        }
+
+        // Position the platform
+        platformGroup.position.set(x, height / 2, z);
+        sceneRef.add(platformGroup);
+
+        // Calculate and return bounds for collision detection
+        // We need to compute the bounding box of the actual mesh
+        const box3 = new THREE.Box3().setFromObject(platformGroup);
+
+        const platform = {
+            mesh: platformGroup,
             bounds: {
-                min: new THREE.Vector3(
-                    x - width / 2,
-                    0,
-                    z - depth / 2
-                ),
-                max: new THREE.Vector3(
-                    x + width / 2,
-                    height,
-                    z + depth / 2
-                )
+                min: box3.min.clone(),
+                max: box3.max.clone()
             }
         };
+
+        // Spawn obstacle and collectible on this platform
+        if (obstacleSystem && obstacleSystem.onPlatformGenerated) {
+            obstacleSystem.onPlatformGenerated(platform);
+        }
+        if (collectibleSystem && collectibleSystem.onPlatformGenerated) {
+            collectibleSystem.onPlatformGenerated(platform);
+        }
+
+        return platform;
     }
 
     function init() {
@@ -119,5 +166,5 @@ const PlatformSystem = function(sceneRef) {
         return { collided: false };
     }
 
-    return { init, update, getPlatforms, checkCollision };
+    return { init, update, getPlatforms, checkCollision, setSystems };
 };
